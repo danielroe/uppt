@@ -24,7 +24,7 @@ let env: NodeJS.ProcessEnv
 
 beforeEach(() => {
   env = { ...process.env }
-  for (const key of ['NPM_ACCESS', 'NPM_TAG', 'TARBALL_DIR', 'TARBALL_FILES', 'RELEASES', 'NIGHTLY', 'GITHUB_OUTPUT']) delete process.env[key]
+  for (const key of ['NPM_ACCESS', 'NPM_TAG', 'TARBALL_DIR', 'TARBALL_FILES', 'RELEASES', 'NIGHTLY', 'GITHUB_OUTPUT', 'GITHUB_REPOSITORY', 'GITHUB_WORKFLOW_REF']) delete process.env[key]
   vi.spyOn(console, 'log').mockImplementation(() => {})
   spawnSync.mockReturnValue({ status: 0, stderr: '' })
 })
@@ -156,6 +156,42 @@ describe('publish', () => {
     spawnSync.mockReturnValueOnce({ status: 1, stderr: 'npm error code E404\n' })
     vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
     expect(() => main()).toThrow(/Command failed: npm publish .* \(exit 1\)/)
+  })
+
+  it('throws when npm rejects a staged version with E403', () => {
+    process.env.TARBALL_DIR = fixture(['a-1.0.0.tgz'])
+    spawnSync.mockReturnValueOnce({ status: 1, stderr: 'npm error code E403\n' })
+    vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    expect(() => main()).toThrow(/Command failed: npm stage publish .* \(exit 1\)/)
+    expect(console.log).not.toHaveBeenCalledWith(expect.stringContaining('::error::'))
+  })
+
+  it.each(['E401', 'ENEEDAUTH'])('explains the expected trusted publisher on %s', (code) => {
+    process.env.GITHUB_REPOSITORY = 'owner/repo'
+    process.env.GITHUB_WORKFLOW_REF = 'owner/repo/.github/workflows/release.yml@refs/tags/v1.0.0'
+    process.env.TARBALL_DIR = fixture(['a-1.0.0.tgz'])
+    spawnSync.mockReturnValueOnce({ status: 1, stderr: `npm error code ${code}\n` })
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    expect(() => main()).toThrow(/Command failed: npm stage publish .* \(exit 1\)/)
+    expect(stderr).toHaveBeenCalledWith(`npm error code ${code}\n`)
+    const error = vi.mocked(console.log).mock.calls.at(-1)![0] as string
+    expect(error.split('%0A')).toEqual([
+      '::error::npm could not authenticate the publish of a-1.0.0.tgz. Check that the package has a trusted publisher on npmjs.com with:',
+      '  - Repository: owner/repo',
+      '  - Workflow: release.yml',
+      '  - Environment: the `environment` of this job, or empty if it has none',
+      '  - Permission: npm stage publish',
+      'If the repository was renamed or transferred, add a new trusted publisher for it. This job also needs the `id-token: write` permission.',
+    ])
+  })
+
+  it('names the nightly permission, and copes with an unknown workflow', () => {
+    process.env.NIGHTLY = 'true'
+    process.env.TARBALL_DIR = fixture(['a-nightly-1.0.1-2605140905-0123456.tgz'])
+    spawnSync.mockReturnValueOnce({ status: 1, stderr: 'npm error code E401\n' })
+    vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    expect(() => main()).toThrow(/Command failed: npm publish/)
+    expect(console.log).toHaveBeenLastCalledWith(expect.stringMatching(/Workflow: the workflow that started this run.*Permission: npm publish%0A/))
   })
 
   it('throws when a nightly publish is killed', () => {

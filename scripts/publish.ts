@@ -42,7 +42,7 @@
 //                   `latest` by default) instead of staging
 
 import process from 'node:process'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -50,23 +50,36 @@ import { runMain } from './_cli.ts'
 import { addDistTags, parseDistTags, tarballManifest, type DistTagEntry } from './_dist-tags.ts'
 import { expectedTarballName, releasesFromEnv } from './_independent.ts'
 
-function run (cmd: string, args: string[]) {
-  console.log('$', cmd, ...args)
-  execFileSync(cmd, args, { stdio: 'inherit' })
-}
+const MAX_BUFFER = 256 * 1024 * 1024
 
-/** `run`, but an E403 only warns. */
-function runTolerating403 (cmd: string, args: string[]) {
-  console.log('$', cmd, ...args)
-  const result = spawnSync(cmd, args, { stdio: ['inherit', 'inherit', 'pipe'], encoding: 'utf8' })
+/** Run an npm publish command. Nightlies only warn on an E403. */
+function npmPublish (args: string[], { nightly, tarball }: { nightly: boolean, tarball: string }) {
+  console.log('$ npm', ...args)
+  const result = spawnSync('npm', args, { stdio: ['inherit', 'inherit', 'pipe'], encoding: 'utf8', maxBuffer: MAX_BUFFER })
   if (result.stderr) process.stderr.write(result.stderr)
   if (result.error) throw result.error
   if (result.status === 0) return
-  if (/\bE403\b/.test(result.stderr)) {
+  if (nightly && /\bE403\b/.test(result.stderr)) {
     console.log(`::warning::npm ${args[0]} of ${args[1]} returned E403; skipping it (is this version already published?).`)
     return
   }
-  throw new Error(`Command failed: ${cmd} ${args.join(' ')} (exit ${result.status ?? result.signal})`)
+  // npm doesn't say that a failed login is down to the trusted publisher.
+  if (/\b(?:E401|ENEEDAUTH)\b/.test(result.stderr)) {
+    console.log(`::error::${trustedPublisherHint(tarball, nightly).join('%0A')}`)
+  }
+  throw new Error(`Command failed: npm ${args.join(' ')} (exit ${result.status ?? result.signal})`)
+}
+
+function trustedPublisherHint (tarball: string, nightly: boolean): string[] {
+  const workflow = /\/([^/@]+)@/.exec(process.env.GITHUB_WORKFLOW_REF ?? '')?.[1] ?? 'the workflow that started this run'
+  return [
+    `npm could not authenticate the publish of ${tarball}. Check that the package has a trusted publisher on npmjs.com with:`,
+    `  - Repository: ${process.env.GITHUB_REPOSITORY}`,
+    `  - Workflow: ${workflow}`,
+    '  - Environment: the `environment` of this job, or empty if it has none',
+    `  - Permission: npm ${nightly ? 'publish' : 'stage publish'}`,
+    'If the repository was renamed or transferred, add a new trusted publisher for it. This job also needs the `id-token: write` permission.',
+  ]
 }
 
 function parseTarballFiles (raw: string): string[] {
@@ -160,8 +173,7 @@ export function main () {
     if (!existsSync(tarballPath)) {
       throw new Error(`Tarball '${tarball}' is not present in ${dir}`)
     }
-    const publish = nightly ? runTolerating403 : run
-    publish('npm', [...command, tarballPath, '--provenance', '--ignore-scripts', `--access=${access}`, `--tag=${tagFor(tarball, defaultTag)}`])
+    npmPublish([...command, tarballPath, '--provenance', '--ignore-scripts', `--access=${access}`, `--tag=${tagFor(tarball, defaultTag)}`], { nightly, tarball })
     if (!extraTags.length) continue
     const entry = { ...tarballManifest(tarballPath), tags: extraTags }
     if (nightly) addDistTags(entry)
