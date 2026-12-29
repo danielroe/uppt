@@ -39,7 +39,7 @@ function ghCalls () {
 
 function writePkg (dir: string, pkg: Record<string, unknown>) {
   mkdirSync(dir, { recursive: true })
-  writeFileSync(resolve(dir, 'package.json'), JSON.stringify(pkg))
+  writeFileSync(resolve(dir, 'package.json'), JSON.stringify({ repository: 'owner/repo', ...pkg }))
 }
 
 beforeEach(() => {
@@ -184,6 +184,18 @@ describe('tag-and-release', () => {
     expect(() => main()).toThrow(/already exists on owner\/repo/)
   })
 
+  it('refuses to tag when the package points at another repository', () => {
+    writePkg(root, { name: 'root-pkg', version: '1.2.3', repository: 'old/repo' })
+    expect(() => main()).toThrow(/Refusing to tag: .*must point to owner\/repo[^]*root-pkg: old\/repo/)
+    expect(ghCalls().filter(args => args[1] === '-X' || args[0] !== 'api')).toEqual([])
+  })
+
+  it('tags a private package that points at another repository', () => {
+    writePkg(root, { name: 'root-pkg', version: '1.2.3', private: true, repository: 'old/repo' })
+    main()
+    expect(ghCalls().at(-2)).toContain('v1.2.3')
+  })
+
   describe('independent mode', () => {
     beforeEach(() => {
       process.env.MODE = 'independent'
@@ -207,6 +219,18 @@ describe('tag-and-release', () => {
       main()
       const created = ghCalls().filter(args => args[1] === '-X').map(args => args[7])
       expect(created).toEqual(['ref=refs/tags/@nuxt/kit@5.0.0', 'ref=refs/tags/release-2024-05-01'])
+    })
+
+    it('refuses to tag when a released package points at another repository', () => {
+      writePkg(resolve(root, 'packages/kit'), { name: '@nuxt/kit', version: '5.0.0', repository: 'old/repo' })
+      expect(() => main()).toThrow(/Refusing to tag: .*[^]*@nuxt\/kit: old\/repo/)
+      expect(ghCalls().filter(args => args[1] === '-X')).toEqual([])
+    })
+
+    it('ignores the repository of packages that are not released', () => {
+      writePkg(resolve(root, 'packages/ui'), { name: '@nuxt/ui', version: '2.0.0', repository: 'old/repo' })
+      main()
+      expect(ghCalls().at(-1)).toContain('release-2024-05-01')
     })
 
     it('cuts the release on the coordination tag and dispatches the release set', () => {
