@@ -34,6 +34,12 @@ describe('parseGitHubRepository', () => {
 
   it('keeps the case of the owner and name', () => {
     expect(parseGitHubRepository('https://github.com/Owner/Repo')).toBe('Owner/Repo')
+    expect(parseGitHubRepository('ssh://git@GitHub.com:Owner/Repo.git')).toBe('Owner/Repo')
+  })
+
+  it('strips only a lowercase .git suffix, like npm', () => {
+    expect(parseGitHubRepository('https://github.com/owner/repo.GIT')).toBe('owner/repo.GIT')
+    expect(parseGitHubRepository('https://github.com/owner/repo.Git')).toBe('owner/repo.Git')
   })
 
   it.each(['', 'repo', 'gitlab:owner/repo', 'https://gitlab.com/owner/repo.git', 'https://notgithub.com/owner/repo'])('returns null for %j', (repository) => {

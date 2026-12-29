@@ -8,11 +8,13 @@ import { resolveWorkspaces } from './_workspaces.ts'
 
 type PackageManifest = Record<string, unknown>
 
-const GITHUB_REPOSITORY_RE = /^(?:github:|git@github\.com:|(?:git\+)?(?:https?|ssh|git):\/\/(?:[^@/]+@)?(?:www\.)?github\.com(?::\d+)?[/:])?([\w.-]+\/[\w.-]+?)(?:\.git)?(?:[/#].*)?$/i
+const GITHUB_REPOSITORY_RE = /^(?:github:|git@github\.com:|(?:git\+)?(?:https?|ssh|git):\/\/(?:[^@/]+@)?(?:www\.)?github\.com(?::\d+)?[/:])?([\w.-]+\/[\w.-]+?)(?:\.git)?(?:[/#].*)?$/
+const SCHEME_AND_HOST_RE = /^[a-z+]+:\/\/[^/:]+/i
 
 /** `owner/repo` for any GitHub form of `repository` that npm accepts, else `null`. */
 export function parseGitHubRepository (repository: string): string | null {
-  return GITHUB_REPOSITORY_RE.exec(repository)?.[1] ?? null
+  const url = repository.replace(SCHEME_AND_HOST_RE, prefix => prefix.toLowerCase())
+  return GITHUB_REPOSITORY_RE.exec(url)?.[1] ?? null
 }
 
 /** Manifests a lockstep release publishes: the listed workspaces, or the root package unless it is private. */
