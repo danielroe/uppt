@@ -8,7 +8,7 @@ import { resolveWorkspaces } from './_workspaces.ts'
 
 type PackageManifest = Record<string, unknown>
 
-const GITHUB_REPOSITORY_RE = /^(?:github:|(?:(?:git\+)?(?:https?|ssh|git):\/\/)?(?:git@)?(?:www\.)?github\.com[/:])?([\w.-]+\/[\w.-]+?)(?:\.git)?(?:[/#].*)?$/
+const GITHUB_REPOSITORY_RE = /^(?:github:|git@github\.com:|(?:git\+)?(?:https?|ssh|git):\/\/(?:[^@/]+@)?(?:www\.)?github\.com(?::\d+)?[/:])?([\w.-]+\/[\w.-]+?)(?:\.git)?(?:[/#].*)?$/i
 
 /** `owner/repo` for any GitHub form of `repository` that npm accepts, else `null`. */
 export function parseGitHubRepository (repository: string): string | null {

@@ -19,12 +19,21 @@ describe('parseGitHubRepository', () => {
     'https://github.com/owner/repo.js.git',
     'https://github.com/owner/repo.js#readme',
     'https://www.github.com/owner/repo.js',
+    'https://GitHub.com/owner/repo.js',
+    'https://github.com:443/owner/repo.js',
+    'https://user@github.com/owner/repo.js',
     'git+https://github.com/owner/repo.js.git',
     'git://github.com/owner/repo.js.git',
     'git+ssh://git@github.com/owner/repo.js.git',
+    'ssh://git@github.com:22/owner/repo.js.git',
+    'ssh://git@github.com:owner/repo.js.git',
     'git@github.com:owner/repo.js.git',
   ])('reads %s', (repository) => {
     expect(parseGitHubRepository(repository)).toBe('owner/repo.js')
+  })
+
+  it('keeps the case of the owner and name', () => {
+    expect(parseGitHubRepository('https://github.com/Owner/Repo')).toBe('Owner/Repo')
   })
 
   it.each(['', 'repo', 'gitlab:owner/repo', 'https://gitlab.com/owner/repo.git', 'https://notgithub.com/owner/repo'])('returns null for %j', (repository) => {
