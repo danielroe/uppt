@@ -10,6 +10,8 @@ The aim of **uppt** is a simple, secure release workflow that doesn't require to
 
    The package must already exist on npm; for a brand-new package, `npx setup-trusted-publishing` ([docs](https://github.com/ThisIsMissEm/setup-trusted-publishing)) publishes a `0.0.0` stub you can attach the entry to.
 
+   The `repository` field of each published `package.json` must point at the same repo. `uppt/release` fails before tagging if it doesn't. Packages marked `private` are not checked.
+
 > [!NOTE]
 > [Staged publishing](https://docs.npmjs.com/staged-publishing/) means you approve each publish (with 2FA) before it goes live. It's also recommended to set "Require two-factor authentication and disallow tokens."
 

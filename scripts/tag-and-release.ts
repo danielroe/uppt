@@ -32,6 +32,7 @@ import process from 'node:process'
 import { execFileSync } from 'node:child_process'
 import { runMain } from './_cli.ts'
 import { parseDistTags } from './_dist-tags.ts'
+import { describeRepositoryMismatch, readReleasedManifests } from './_repository.ts'
 import { isPrerelease, isSemver, resolveCurrentVersion, resolveWorkspaces } from './_workspaces.ts'
 import { coordinationTag, deriveReleaseSet, packageTag, releaseTitle, serialiseReleases } from './_independent.ts'
 import { getAllTags, stripPlaceholderTimetable, stripPrNotes } from './update-changelog.ts'
@@ -121,6 +122,11 @@ function createTag (repo: string, tag: string, sha: string, env: NodeJS.ProcessE
   ], { env })
 }
 
+function assertRepositoryMatches (manifests: Array<Record<string, unknown>>, repo: string) {
+  const mismatch = describeRepositoryMismatch(manifests, repo)
+  if (mismatch) throw new Error(`Refusing to tag: ${mismatch}\nNo tag or release was created. Fix this on the base branch, then merge the next release PR.`)
+}
+
 function releaseNotes () {
   return stripPrNotes(stripPlaceholderTimetable(process.env.PR_BODY ?? ''))
 }
@@ -146,6 +152,9 @@ function mainIndependent (repo: string, ghEnv: NodeJS.ProcessEnv) {
   if (existing.length) {
     throw new Error(`Refusing to tag: ${existing.join(', ')} already exist${existing.length === 1 ? 's' : ''} on ${repo}. If this is a rerun, delete the tags (and any release) from the previous attempt first.`)
   }
+
+  const releasedNames = new Set(releases.map(release => release.name))
+  assertRepositoryMatches(workspaces.filter(ws => releasedNames.has(ws.name)).map(ws => ws.pkg), repo)
 
   const created: string[] = []
   for (const tag of tags) {
@@ -192,7 +201,8 @@ export function main () {
     return
   }
 
-  const version = resolveCurrentVersion(process.cwd(), process.env.PACKAGES?.trim() ?? '')
+  const packagesInput = process.env.PACKAGES?.trim() ?? ''
+  const version = resolveCurrentVersion(process.cwd(), packagesInput)
   // `version` flows into ref names and `gh` argv. Pin to strict semver to
   // rule out flag-injection (`--upload-pack=...`) and ref-confusion attacks.
   if (!isSemver(version)) {
@@ -204,6 +214,7 @@ export function main () {
   if (tagExists(repo, tag, ghEnv)) {
     throw new Error(`Refusing to tag: ${tag} already exists on ${repo}. If this is a rerun, delete the tag and the release first, or bump the version.`)
   }
+  assertRepositoryMatches(readReleasedManifests(process.cwd(), packagesInput), repo)
 
   const distTags = resolveDistTags([version])
   const flags = latestFlags({ prerelease: isPrerelease(version), distTags })
